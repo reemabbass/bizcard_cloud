@@ -37,9 +37,27 @@ class _CardsListScreenState extends State<CardsListScreen> {
     );
     if (yes != true) return;
     try {
-      await CardsDb.cards.doc(card.id).delete();
+      final ref = CardsDb.cards.doc(card.id);
+      // Keep the original timestamp and any fields outside the BizCard model.
+      final original = (await ref.get()).data();
+      if (original == null) return;
+      original.remove('id');
+      await ref.delete();
       if (!mounted) return;
-      _showMessage('נמחק');
+      _showMessage(
+        'נמחק',
+        action: SnackBarAction(
+          label: 'ביטול',
+          onPressed: () async {
+            try {
+              await CardsDb.cards.doc(card.id).set(original);
+            } on FirebaseException catch (e) {
+              if (!mounted) return;
+              _showMessage('שחזור הכרטיס נכשל: ${e.code}');
+            }
+          },
+        ),
+      );
     } on FirebaseException catch (e) {
       if (!mounted) return;
       _showMessage('Firestore: ${e.code}');
@@ -47,9 +65,10 @@ class _CardsListScreenState extends State<CardsListScreen> {
   }
 
   // A short message at the bottom. An older message is removed first.
-  void _showMessage(String text) {
+  void _showMessage(String text, {SnackBarAction? action}) {
     ScaffoldMessenger.of(context).clearSnackBars();
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(text), action: action));
   }
 
   @override
@@ -84,6 +103,11 @@ class _CardsListScreenState extends State<CardsListScreen> {
                   return const Center(child: CircularProgressIndicator());
                 }
                 final cards = snapshot.data!.docs.map(BizCard.fromDoc).toList();
+                if (cards.isEmpty) {
+                  return const Center(
+                    child: Text('אין עדיין כרטיסים. צרו את הראשון!'),
+                  );
+                }
                 final countText = '${cards.length} כרטיסים בענן';
                 return Column(
                   children: [
@@ -100,7 +124,8 @@ class _CardsListScreenState extends State<CardsListScreen> {
                                 Navigator.push(
                                   context,
                                   MaterialPageRoute(
-                                    builder: (context) => CardScreen(card: card),
+                                    builder: (context) =>
+                                        CardScreen(card: card),
                                   ),
                                 );
                               },
